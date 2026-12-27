@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#10070d" />
-  <meta name="description" content="Маленькое сердечко, созданное специально для тебя." />
+  <meta name="description" content="Объёмное сердце из плотного облака светящихся частиц." />
   <title>Для тебя</title>
   <style>
     :root {
@@ -123,7 +123,7 @@
   <main>
     <h1 class="heading" id="heading">для тебя!</h1>
     <div class="stage">
-      <canvas id="heart" aria-label="Светящееся сердце из красных частиц. Нажми, чтобы оно разлетелось и собралось снова." role="img"></canvas>
+      <canvas id="heart" aria-label="Плотное объёмное сердце из красных светящихся частиц. Нажми, чтобы оно разлетелось и собралось снова." role="img"></canvas>
     </div>
     <p class="hint">коснись сердца</p>
     <div class="sender" id="sender"></div>
@@ -167,7 +167,7 @@
 
       function makeParticles() {
         particles = [];
-        const count = Math.min(2600, Math.max(1300, Math.round(width * height / 145)));
+        const count = Math.min(7600, Math.max(3600, Math.round(width * height / 48)));
         let attempts = 0;
         while (particles.length < count && attempts < count * 30) {
           attempts++;
@@ -181,10 +181,10 @@
           particles.push({
             x, y, z,
             delay: Math.random() * .52,
-            size: random(.65, 1.75),
-            alpha: random(.38, .98),
+            size: random(1.0, 2.35),
+            alpha: random(.62, 1),
             hue,
-            glow: Math.random() < .18,
+            glow: Math.random() < .25,
             drift: random(.5, 1.5),
             phase: random(0, TAU),
             sx: random(-2.2, 2.2),
@@ -224,7 +224,7 @@
         const buildEase = ease(assembly);
         const beat = 1 + .027 * Math.sin(elapsed * 2.2) + .008 * Math.sin(elapsed * 4.4);
         const manualBurst = clamp(1 - (now - burstAt) / 850, 0, 1);
-        const scale = Math.min(width * .36, height * .32, 215);
+        const scale = Math.min(width * .385, height * .34, 230);
         const cx = width * .5;
         const cy = height * .51;
 
