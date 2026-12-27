@@ -1,0 +1,557 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#10070d" />
+  <meta name="description" content="Объёмное сердце из плотного облака светящихся частиц." />
+  <title>Для тебя</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #10070d;
+      --red: #ff263f;
+      --pink: #ff8293;
+      --muted: rgba(255, 215, 224, .52);
+    }
+    * { box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+    body {
+      background:
+        radial-gradient(ellipse at 50% 47%, rgba(108, 13, 42, .30) 0%, rgba(42, 7, 23, .20) 32%, transparent 65%),
+        radial-gradient(ellipse at 50% 100%, rgba(75, 8, 33, .24), transparent 55%),
+        var(--bg);
+      color: #ffe8ec;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      -webkit-font-smoothing: antialiased;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    body::before {
+      content: "";
+      pointer-events: none;
+      position: fixed;
+      inset: 0;
+      z-index: 3;
+      opacity: .16;
+      background: repeating-linear-gradient(to bottom, transparent 0, transparent 3px, rgba(255, 125, 150, .12) 4px, transparent 5px);
+      mix-blend-mode: screen;
+    }
+    body::after {
+      content: "";
+      pointer-events: none;
+      position: fixed;
+      inset: 0;
+      z-index: 2;
+      background: radial-gradient(ellipse at center, transparent 36%, rgba(0,0,0,.40) 100%);
+    }
+    main {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      height: 100%;
+      min-height: 100svh;
+      padding: max(28px, env(safe-area-inset-top)) 18px max(24px, env(safe-area-inset-bottom));
+      isolation: isolate;
+    }
+    .heading {
+      position: relative;
+      z-index: 4;
+      margin: 0 0 -3vh;
+      text-align: center;
+      font-size: clamp(19px, 4.7vw, 25px);
+      font-weight: 400;
+      letter-spacing: .13em;
+      color: rgba(255, 226, 232, .84);
+      text-shadow: 0 0 18px rgba(255, 58, 89, .30);
+      animation: text-in 1.8s ease both;
+    }
+    .stage {
+      position: relative;
+      width: min(100%, 760px);
+      height: min(72svh, 680px);
+      min-height: 330px;
+      display: grid;
+      place-items: center;
+      z-index: 1;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: pointer;
+      touch-action: manipulation;
+      outline: none;
+    }
+    .hint {
+      position: relative;
+      z-index: 4;
+      margin: -2vh 0 0;
+      font-size: 10px;
+      letter-spacing: .22em;
+      text-transform: uppercase;
+      color: var(--muted);
+      animation: text-in 2.5s ease both;
+    }
+    .sender {
+      position: absolute;
+      z-index: 4;
+      bottom: max(22px, env(safe-area-inset-bottom));
+      font-size: 12px;
+      letter-spacing: .08em;
+      color: rgba(255, 207, 218, .68);
+      opacity: 0;
+      transition: opacity .8s ease;
+    }
+    .sender.visible { opacity: 1; }
+    @keyframes text-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+    @media (max-height: 560px) {
+      .stage { height: 68svh; min-height: 250px; }
+      .heading { margin-bottom: -2vh; }
+      .hint { margin-top: -1vh; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+    }
+  </style>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+</head>
+<body>
+  <main>
+    <h1 class="heading" id="heading">для тебя!</h1>
+    <div class="stage">
+      <canvas id="heart" aria-label="Плотное объёмное сердце из красных светящихся частиц. Нажми, чтобы оно разлетелось и собралось снова." role="img"></canvas>
+    </div>
+    <p class="hint">коснись сердца</p>
+    <div class="sender" id="sender"></div>
+  </main>
+
+  <script>
+    (() => {
+      const params = new URLSearchParams(location.search);
+      const to = (params.get('to') || '').trim().slice(0, 40);
+      const from = (params.get('from') || '').trim().slice(0, 40);
+      const customTitle = (params.get('title') || '').trim().slice(0, 70);
+      document.title = customTitle || 'Для тебя';
+      document.getElementById('heading').textContent = customTitle || (to ? `для тебя, ${to}!` : 'для тебя!');
+      if (from) {
+        const sender = document.getElementById('sender');
+        sender.textContent = `от ${from}`;
+        sender.classList.add('visible');
+      }
+
+      const tg = window.Telegram && window.Telegram.WebApp;
+      if (tg) {
+        try { tg.ready(); tg.expand(); } catch (_) {}
+      }
+
+      const canvas = document.getElementById('heart');
+      const ctx = canvas.getContext('2d', { alpha: true });
+      const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      let width = 0, height = 0, dpr = 1, particles = [], embers = [];
+      let startedAt = performance.now();
+      let burstAt = -10000;
+      let animationFrame = 0;
+      const TAU = Math.PI * 2;
+      const random = (a, b) => a + Math.random() * (b - a);
+      const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+      const ease = t => t * t * (3 - 2 * t);
+
+      // Оригинальная нежная поп-мелодия генерируется в браузере.
+      // Это не чужая запись: лёгкие синтезированные аккорды, бас и перкуссия.
+      const hint = document.querySelector('.hint');
+      let audioContext = null;
+      let masterGain = null;
+      let scheduler = null;
+      let nextMusicTime = 0;
+      let musicStep = 0;
+      let musicPlaying = false;
+      let musicStarting = false;
+      let noiseBuffer = null;
+      const tempo = 94;
+      const stepDuration = 60 / tempo / 2;
+      const progression = [
+        [48, 55, 60, 64, 67, 71], // Cmaj7
+        [43, 50, 55, 59, 62, 67], // G
+        [45, 52, 57, 60, 64, 67], // Am7
+        [41, 48, 53, 57, 60, 64]  // Fmaj7
+      ];
+      const melody = [
+        [72, 76, 79, 76, 74, 76, 79, 84],
+        [81, 79, 76, 74, 76, 79, 76, 72],
+        [77, 81, 84, 81, 79, 81, 84, 86],
+        [79, 83, 86, 83, 81, 79, 76, 74]
+      ];
+
+      function midiToHz(midi) { return 440 * Math.pow(2, (midi - 69) / 12); }
+
+      function createAudioGraph() {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextClass) return false;
+        audioContext = new AudioContextClass();
+        masterGain = audioContext.createGain();
+        const toneFilter = audioContext.createBiquadFilter();
+        toneFilter.type = 'lowpass';
+        toneFilter.frequency.value = 6200;
+        masterGain.gain.value = .0001;
+        masterGain.connect(toneFilter);
+        toneFilter.connect(audioContext.destination);
+
+        // Небольшое мягкое эхо, без внешних аудиофайлов.
+        const delay = audioContext.createDelay(.8);
+        const feedback = audioContext.createGain();
+        const wet = audioContext.createGain();
+        delay.delayTime.value = .21;
+        feedback.gain.value = .16;
+        wet.gain.value = .10;
+        toneFilter.connect(delay);
+        delay.connect(feedback);
+        feedback.connect(delay);
+        delay.connect(wet);
+        wet.connect(audioContext.destination);
+
+        noiseBuffer = audioContext.createBuffer(1, Math.floor(audioContext.sampleRate * .12), audioContext.sampleRate);
+        const noiseData = noiseBuffer.getChannelData(0);
+        for (let i = 0; i < noiseData.length; i++) noiseData[i] = Math.random() * 2 - 1;
+        return true;
+      }
+
+      function pluckNote(midi, when, length = .38, volume = .055) {
+        if (!audioContext || !masterGain) return;
+        const frequency = midiToHz(midi);
+        const voice = audioContext.createGain();
+        const filter = audioContext.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(3600, when);
+        filter.frequency.exponentialRampToValueAtTime(1250, when + Math.max(.12, length));
+        voice.gain.setValueAtTime(.0001, when);
+        voice.gain.exponentialRampToValueAtTime(volume, when + .012);
+        voice.gain.exponentialRampToValueAtTime(.0001, when + length);
+        filter.connect(voice);
+        voice.connect(masterGain);
+
+        const main = audioContext.createOscillator();
+        main.type = 'triangle';
+        main.frequency.setValueAtTime(frequency, when);
+        main.connect(filter);
+        main.start(when);
+        main.stop(when + length + .03);
+
+        const shimmer = audioContext.createOscillator();
+        const shimmerGain = audioContext.createGain();
+        shimmer.type = 'sine';
+        shimmer.frequency.setValueAtTime(frequency * 2.01, when);
+        shimmerGain.gain.setValueAtTime(.20, when);
+        shimmerGain.gain.exponentialRampToValueAtTime(.0001, when + Math.min(.25, length));
+        shimmer.connect(shimmerGain);
+        shimmerGain.connect(filter);
+        shimmer.start(when);
+        shimmer.stop(when + Math.min(.28, length + .03));
+      }
+
+      function softPad(chord, when) {
+        if (!audioContext || !masterGain) return;
+        chord.slice(2, 6).forEach((midi, index) => {
+          const osc = audioContext.createOscillator();
+          const gain = audioContext.createGain();
+          const filter = audioContext.createBiquadFilter();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(midiToHz(midi), when);
+          filter.type = 'lowpass';
+          filter.frequency.value = 1700;
+          gain.gain.setValueAtTime(.0001, when);
+          gain.gain.linearRampToValueAtTime(.012 + (index % 2) * .003, when + .22);
+          gain.gain.setValueAtTime(.012 + (index % 2) * .003, when + 1.05);
+          gain.gain.exponentialRampToValueAtTime(.0001, when + 1.85);
+          osc.connect(filter);
+          filter.connect(gain);
+          gain.connect(masterGain);
+          osc.start(when);
+          osc.stop(when + 1.9);
+        });
+      }
+
+      function softKick(when) {
+        if (!audioContext || !masterGain) return;
+        const osc = audioContext.createOscillator();
+        const gain = audioContext.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(105, when);
+        osc.frequency.exponentialRampToValueAtTime(48, when + .13);
+        gain.gain.setValueAtTime(.0001, when);
+        gain.gain.exponentialRampToValueAtTime(.075, when + .008);
+        gain.gain.exponentialRampToValueAtTime(.0001, when + .17);
+        osc.connect(gain);
+        gain.connect(masterGain);
+        osc.start(when);
+        osc.stop(when + .19);
+      }
+
+      function softShaker(when) {
+        if (!audioContext || !masterGain || !noiseBuffer) return;
+        const source = audioContext.createBufferSource();
+        const filter = audioContext.createBiquadFilter();
+        const gain = audioContext.createGain();
+        source.buffer = noiseBuffer;
+        filter.type = 'highpass';
+        filter.frequency.value = 6500;
+        gain.gain.setValueAtTime(.0001, when);
+        gain.gain.linearRampToValueAtTime(.012, when + .006);
+        gain.gain.exponentialRampToValueAtTime(.0001, when + .075);
+        source.connect(filter);
+        filter.connect(gain);
+        gain.connect(masterGain);
+        source.start(when);
+        source.stop(when + .09);
+      }
+
+      function scheduleMusicStep() {
+        const stepInBar = musicStep % 8;
+        const bar = Math.floor(musicStep / 8) % progression.length;
+        const chord = progression[bar];
+        const when = nextMusicTime;
+
+        if (stepInBar === 0) softPad(chord, when);
+        if (stepInBar === 0 || stepInBar === 4) {
+          pluckNote(chord[0] - 12, when, .58, .075);
+          softKick(when);
+        }
+        if (stepInBar === 2 || stepInBar === 6) softShaker(when);
+        pluckNote(melody[bar][stepInBar], when, .34, .047);
+        if (stepInBar === 3 || stepInBar === 7) {
+          pluckNote(chord[4], when + .035, .24, .025);
+        }
+
+        nextMusicTime += stepDuration;
+        musicStep = (musicStep + 1) % 32;
+      }
+
+      async function startMusic() {
+        if (musicPlaying || musicStarting) return;
+        musicStarting = true;
+        try {
+          if (!audioContext && !createAudioGraph()) {
+            hint.textContent = 'звук недоступен в этом браузере';
+            musicStarting = false;
+            return;
+          }
+          await audioContext.resume();
+          musicStarting = false;
+          if (musicPlaying) return;
+          musicPlaying = true;
+          masterGain.gain.setTargetAtTime(.30, audioContext.currentTime, .18);
+          musicStep = 0;
+          nextMusicTime = audioContext.currentTime + .06;
+          scheduler = window.setInterval(() => {
+            if (!audioContext || !musicPlaying) return;
+            while (nextMusicTime < audioContext.currentTime + .22) scheduleMusicStep();
+          }, 70);
+          hint.textContent = 'музыка играет · коснись, чтобы выключить';
+        } catch (_) {
+          musicStarting = false;
+          hint.textContent = 'звук недоступен в этом браузере';
+        }
+      }
+
+      async function stopMusic() {
+        musicPlaying = false;
+        if (scheduler !== null) {
+          window.clearInterval(scheduler);
+          scheduler = null;
+        }
+        if (audioContext && masterGain) {
+          masterGain.gain.setTargetAtTime(.0001, audioContext.currentTime, .055);
+          window.setTimeout(() => {
+            if (!musicPlaying && audioContext && audioContext.state === 'running') {
+              audioContext.suspend().catch(() => {});
+            }
+          }, 220);
+        }
+        hint.textContent = 'коснись сердца';
+      }
+
+      async function toggleMusic() {
+        if (musicPlaying) await stopMusic();
+        else await startMusic();
+      }
+
+      function insideHeart(x, y) {
+        const q = x*x + y*y - 1;
+        return q*q*q - x*x*y*y*y <= 0;
+      }
+
+      function makeParticles() {
+        particles = [];
+        const count = Math.min(7600, Math.max(3600, Math.round(width * height / 48)));
+        let attempts = 0;
+        while (particles.length < count && attempts < count * 30) {
+          attempts++;
+          const x = random(-1.28, 1.28);
+          const y = random(-1.22, 1.22);
+          if (!insideHeart(x, y)) continue;
+          // A shallow 3D volume gives the point cloud visible depth while preserving the heart silhouette.
+          const fullness = clamp(1 - (x*x + y*y) * .34, .18, 1);
+          const z = random(-.42, .42) * Math.sqrt(fullness);
+          const hue = random(348, 360);
+          particles.push({
+            x, y, z,
+            delay: Math.random() * .52,
+            size: random(1.0, 2.35),
+            alpha: random(.62, 1),
+            hue,
+            glow: Math.random() < .25,
+            drift: random(.5, 1.5),
+            phase: random(0, TAU),
+            sx: random(-2.2, 2.2),
+            sy: random(-1.8, 1.8),
+            sz: random(-1.1, 1.1)
+          });
+        }
+      }
+
+      function makeEmbers() {
+        embers = Array.from({ length: 58 }, () => ({
+          x: Math.random(), y: Math.random(),
+          r: random(.5, 1.8), speed: random(.035, .14),
+          phase: random(0, TAU), alpha: random(.12, .55)
+        }));
+      }
+
+      function resize() {
+        const rect = canvas.getBoundingClientRect();
+        width = Math.max(1, rect.width);
+        height = Math.max(1, rect.height);
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.round(width * dpr);
+        canvas.height = Math.round(height * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        makeParticles();
+        makeEmbers();
+      }
+
+      function draw(now) {
+        if (!width || !height) return;
+        const elapsed = (now - startedAt) / 1000;
+        const cycle = elapsed % 10.5;
+        const assembly = clamp(cycle / 2.35, 0, 1);
+        const scatter = cycle > 7.65 ? clamp((cycle - 7.65) / 1.05, 0, 1) : 0;
+        const returnEase = 1 - ease(scatter);
+        const buildEase = ease(assembly);
+        const beat = 1 + .027 * Math.sin(elapsed * 2.2) + .008 * Math.sin(elapsed * 4.4);
+        const manualBurst = clamp(1 - (now - burstAt) / 850, 0, 1);
+        const scale = Math.min(width * .385, height * .34, 230);
+        const cx = width * .5;
+        const cy = height * .51;
+
+        ctx.clearRect(0, 0, width, height);
+
+        // Soft light behind the heart.
+        const halo = ctx.createRadialGradient(cx, cy, 2, cx, cy, scale * 1.28);
+        halo.addColorStop(0, `rgba(211, 18, 55, ${.13 + .06 * beat})`);
+        halo.addColorStop(.55, 'rgba(116, 8, 40, .07)');
+        halo.addColorStop(1, 'rgba(50, 3, 22, 0)');
+        ctx.fillStyle = halo;
+        ctx.fillRect(0, 0, width, height);
+
+        // Ambient floating embers.
+        for (const e of embers) {
+          const y = ((e.y - elapsed * e.speed) % 1 + 1) % 1;
+          const pulse = .55 + .45 * Math.sin(elapsed * 1.5 + e.phase);
+          ctx.beginPath();
+          ctx.fillStyle = `rgba(255, 69, 103, ${e.alpha * pulse})`;
+          ctx.shadowBlur = 10;
+          ctx.shadowColor = 'rgba(255, 35, 75, .8)';
+          ctx.arc(e.x * width, y * height, e.r, 0, TAU);
+          ctx.fill();
+        }
+        ctx.shadowBlur = 0;
+
+        const ry = .26 * Math.sin(elapsed * .34) + .12;
+        const rx = -.10 + .055 * Math.sin(elapsed * .27);
+        const cosY = Math.cos(ry), sinY = Math.sin(ry);
+        const cosX = Math.cos(rx), sinX = Math.sin(rx);
+        const rendered = [];
+
+        for (const p of particles) {
+          const local = clamp((assembly - p.delay) / Math.max(.001, 1 - p.delay), 0, 1);
+          const reveal = ease(local);
+          const scatterAmount = Math.max(scatter, manualBurst);
+          const fromX = p.sx * (1.0 + .2 * Math.sin(p.phase));
+          const fromY = p.sy * (1.0 + .2 * Math.cos(p.phase));
+          let x = p.x * reveal + fromX * (1 - reveal);
+          let y = p.y * reveal + fromY * (1 - reveal);
+          let z = p.z * reveal + p.sz * (1 - reveal);
+
+          const outward = 1 + scatterAmount * (1.0 + .65 * Math.sin(p.phase));
+          x *= (1 - scatterAmount) + scatterAmount * outward;
+          y *= (1 - scatterAmount) + scatterAmount * outward;
+          z += scatterAmount * p.sz * 1.4;
+
+          const wobble = Math.sin(elapsed * 1.2 + p.phase) * .008 * p.drift;
+          x += wobble;
+          y += Math.cos(elapsed * 1.05 + p.phase) * .006 * p.drift;
+
+          x *= beat;
+          y *= beat;
+          // Rotate around vertical and horizontal axes for a gently turning 3D heart.
+          const xr = x * cosY - z * sinY;
+          const zr = x * sinY + z * cosY;
+          const yr = y * cosX - zr * sinX;
+          const zf = y * sinX + zr * cosX;
+          const perspective = 1 / (1.0 - zf * .20);
+          const px = cx + xr * scale * perspective;
+          const py = cy - yr * scale * perspective;
+          const depth = clamp(.72 + zf * .30, .35, 1.12);
+          const alpha = p.alpha * depth * (.30 + .70 * reveal) * (1 - scatterAmount * .62);
+          const size = p.size * depth * (1 + (p.glow ? .4 : 0));
+          rendered.push({ px, py, zf, alpha, size, hue: p.hue, glow: p.glow });
+        }
+
+        rendered.sort((a, b) => a.zf - b.zf);
+        for (const p of rendered) {
+          if (p.alpha <= .015) continue;
+          ctx.globalAlpha = p.alpha;
+          ctx.fillStyle = `hsl(${p.hue}, 100%, ${p.glow ? 72 : 54}%)`;
+          if (p.glow) {
+            ctx.shadowBlur = 11;
+            ctx.shadowColor = 'rgba(255, 28, 73, .9)';
+          } else {
+            ctx.shadowBlur = 2;
+            ctx.shadowColor = 'rgba(255, 20, 64, .5)';
+          }
+          // Tiny squares create the digital / particle-screen texture from the reference.
+          ctx.fillRect(p.px, p.py, p.size, p.size);
+        }
+        ctx.globalAlpha = 1;
+        ctx.shadowBlur = 0;
+
+        if (!reduceMotion) animationFrame = requestAnimationFrame(draw);
+      }
+
+      canvas.addEventListener('pointerdown', () => {
+        burstAt = performance.now();
+        // Первый тап запускает музыку в разрешённом Android/Telegram жесте;
+        // следующий тап по сердцу ставит её на паузу или возобновляет.
+        toggleMusic();
+      }, { passive: true });
+      window.addEventListener('resize', resize, { passive: true });
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) {
+          cancelAnimationFrame(animationFrame);
+          if (audioContext && musicPlaying) audioContext.suspend().catch(() => {});
+        } else {
+          if (!reduceMotion) animationFrame = requestAnimationFrame(draw);
+          if (audioContext && musicPlaying) audioContext.resume().catch(() => {});
+        }
+      });
+
+      resize();
+      if (reduceMotion) { startedAt = performance.now() - 4200; draw(performance.now()); }
+      else animationFrame = requestAnimationFrame(draw);
+    })();
+  </script>
+</body>
+</html>
